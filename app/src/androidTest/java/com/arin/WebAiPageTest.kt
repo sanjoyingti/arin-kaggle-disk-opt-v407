@@ -35,7 +35,12 @@ class WebAiPageTest {
         rule.activity.setContentView(w)
         w.requestFocus()
         w.loadDataWithBaseURL("https://chat.example.test/", html, "text/html", "utf-8", null)
-        repeat(100) { if (PageJs.eval(w, "document.readyState") == "complete") return@withContext w; delay(100) }
+        // Wait for the test page itself, not the initial about:blank document (whose readyState is already complete).
+        repeat(100) {
+            if (PageJs.eval(w, "String(document.readyState==='complete' && document.body && document.body.children.length>0)") == "true")
+                return@withContext w
+            delay(100)
+        }
         w
     }
 
@@ -55,7 +60,7 @@ class WebAiPageTest {
             <script>document.getElementById('box').addEventListener('paste', function(e){
               var f = e.clipboardData && e.clipboardData.files[0]; if (f) { e.preventDefault(); window.got = f.name + ':' + f.size; } });</script>
             </body></html>""")
-        assertEquals("ok", PageJs.eval(w, "var b=document.getElementById('box'); b.focus(); String(document.activeElement===b)"))
+        assertEquals("true", PageJs.eval(w, "(function(){var b=document.getElementById('box'); b.focus(); return String(document.activeElement===b);})()"))
         assertEquals("pasted", PageJs.giveFile(w, bytes, "photo.png", "image/png"))
         assertEquals("photo.png:5000", PageJs.eval(w, "String(window.got)"))
         w.destroy()
