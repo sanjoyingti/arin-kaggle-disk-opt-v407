@@ -1,8 +1,9 @@
 package com.arin
 
 import android.webkit.WebView
+import androidx.activity.ComponentActivity
+import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.test.ext.junit.runners.AndroidJUnit4
-import androidx.test.platform.app.InstrumentationRegistry
 import com.arin.webai.PageJs
 import com.arin.webai.WebAiText
 import kotlinx.coroutines.Dispatchers
@@ -11,6 +12,7 @@ import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withContext
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
+import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 
@@ -20,10 +22,18 @@ import org.junit.runner.RunWith
  */
 @RunWith(AndroidJUnit4::class)
 class WebAiPageTest {
-    private val ctx = InstrumentationRegistry.getInstrumentation().targetContext
+    @get:Rule val rule = createAndroidComposeRule<ComponentActivity>()
 
     private suspend fun page(html: String): WebView = withContext(Dispatchers.Main) {
-        val w = WebView(ctx).apply { settings.javaScriptEnabled = true; settings.domStorageEnabled = true }
+        // A real attached, focused window (as in the app), so focus() in the page behaves like a tapped chat box.
+        val w = WebView(rule.activity).apply {
+            settings.javaScriptEnabled = true
+            settings.domStorageEnabled = true
+            isFocusable = true
+            isFocusableInTouchMode = true
+        }
+        rule.activity.setContentView(w)
+        w.requestFocus()
         w.loadDataWithBaseURL("https://chat.example.test/", html, "text/html", "utf-8", null)
         repeat(100) { if (PageJs.eval(w, "document.readyState") == "complete") return@withContext w; delay(100) }
         w
@@ -41,11 +51,11 @@ class WebAiPageTest {
     }
 
     @Test fun filePastedIntoAChatBoxThatTakesFiles() = runBlocking(Dispatchers.Main) {
-        val w = page("""<html><body><div id="box" contenteditable="true" style="width:300px;height:80px"></div>
+        val w = page("""<html><body><div id="box" contenteditable="true" tabindex="0" role="textbox" style="width:300px;height:80px"></div>
             <script>document.getElementById('box').addEventListener('paste', function(e){
               var f = e.clipboardData && e.clipboardData.files[0]; if (f) { e.preventDefault(); window.got = f.name + ':' + f.size; } });</script>
             </body></html>""")
-        PageJs.eval(w, "document.getElementById('box').focus();'ok'")   // the owner taps the chat box first
+        assertEquals("ok", PageJs.eval(w, "var b=document.getElementById('box'); b.focus(); String(document.activeElement===b)"))
         assertEquals("pasted", PageJs.giveFile(w, bytes, "photo.png", "image/png"))
         assertEquals("photo.png:5000", PageJs.eval(w, "String(window.got)"))
         w.destroy()
